@@ -23,6 +23,8 @@ to a repository-relative captured result, immutable revision, or durable URL.
 
 ## Aggregate Checks
 
+Use `observe --change <slug> --acceptance AC-1 --aggregate -- <command>` for a repository check that proves both the selected criterion and the aggregate gate. The CLI records the real result and revision in this manifest. Only attach criteria the command actually exercises.
+
 Run impacted checks during implementation and one proportionate aggregate gate before close. Do
 not repeat the full suite at every task boundary unless a specific risk requires it.
 

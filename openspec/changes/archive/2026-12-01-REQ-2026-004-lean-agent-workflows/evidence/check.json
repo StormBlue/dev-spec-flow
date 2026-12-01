@@ -1,0 +1,10 @@
+{
+  "findings": [],
+  "ok": true,
+  "summary": {
+    "artifacts": 15,
+    "errors": 0,
+    "markdown_files": 42,
+    "warnings": 0
+  }
+}

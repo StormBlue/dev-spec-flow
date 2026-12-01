@@ -1,0 +1,277 @@
+{
+  "affected_documents": [
+    {
+      "id": "EVID-REQ-2026-001",
+      "path": "openspec/changes/archive/2026-08-14-REQ-2026-001-upgrade-risk-driven-workflow/verification.md",
+      "reasons": [
+        "source match: README.md",
+        "source match: SKILL.md",
+        "source match: agents/openai.yaml",
+        "source match: openspec/changes/lean-agent-workflows/evidence/command-observation-47fe60a0479f115c4230ae4941b45c2b85c01d3ddfb0b08e34bb5e1df534462d.json",
+        "source match: openspec/changes/lean-agent-workflows/evidence/command-observation-9879e3fb7d9d464fcb5630baa0dfa57963ea3f476eba64edd8419f6b92465d30.json",
+        "source match: openspec/changes/lean-agent-workflows/evidence/replay.txt",
+        "source match: openspec/changes/lean-agent-workflows/evidence/review.txt",
+        "source match: openspec/changes/lean-agent-workflows/proposal.md",
+        "source match: openspec/changes/lean-agent-workflows/request.md",
+        "source match: openspec/changes/lean-agent-workflows/specs/workflow/spec.md",
+        "source match: openspec/changes/lean-agent-workflows/tasks.md",
+        "source match: openspec/changes/lean-agent-workflows/verification.md",
+        "source match: openspec/specs/workflow/spec.md",
+        "source match: references/docs-architect-integration.md",
+        "source match: references/openspec-model.md",
+        "source match: references/verification.md",
+        "source match: references/workflow.md",
+        "source match: scripts/dev_spec_flow.py",
+        "source match: templates/proposal.md",
+        "source match: templates/verification.md",
+        "source match: tests/test_command_observations.py",
+        "source match: tests/test_development_routing.py",
+        "source match: tests/test_existing_behaviors.py"
+      ],
+      "status": "completed",
+      "title": "Verification for REQ-2026-001",
+      "type": "evidence"
+    },
+    {
+      "id": "EVID-REQ-2026-002",
+      "path": "openspec/changes/archive/2026-08-14-REQ-2026-002-fix-close-verification-prose/verification.md",
+      "reasons": [
+        "source match: SKILL.md",
+        "source match: scripts/dev_spec_flow.py",
+        "source match: templates/proposal.md",
+        "source match: templates/verification.md"
+      ],
+      "status": "completed",
+      "title": "Verification for Synchronize Close completion prose",
+      "type": "evidence"
+    },
+    {
+      "id": "EVID-REQ-2026-003",
+      "path": "openspec/changes/archive/2026-11-18-REQ-2026-003-scoped-governance/verification.md",
+      "reasons": [
+        "relation traversal: REQ-2026-003 --reverse:validates--> EVID-REQ-2026-003"
+      ],
+      "status": "completed",
+      "title": "Verification for Keep historical documentation debt off the implementation path",
+      "type": "evidence"
+    },
+    {
+      "id": "EVID-REQ-2026-004",
+      "path": "openspec/changes/lean-agent-workflows/verification.md",
+      "reasons": [
+        "source match: openspec/changes/lean-agent-workflows/evidence/command-observation-47fe60a0479f115c4230ae4941b45c2b85c01d3ddfb0b08e34bb5e1df534462d.json",
+        "source match: openspec/changes/lean-agent-workflows/evidence/command-observation-9879e3fb7d9d464fcb5630baa0dfa57963ea3f476eba64edd8419f6b92465d30.json",
+        "source match: openspec/changes/lean-agent-workflows/evidence/replay.txt",
+        "source match: openspec/changes/lean-agent-workflows/evidence/review.txt",
+        "source match: openspec/changes/lean-agent-workflows/proposal.md",
+        "source match: openspec/changes/lean-agent-workflows/request.md",
+        "source match: openspec/changes/lean-agent-workflows/specs/workflow/spec.md",
+        "source match: openspec/changes/lean-agent-workflows/tasks.md",
+        "source match: openspec/changes/lean-agent-workflows/verification.md"
+      ],
+      "status": "active",
+      "title": "Verification for Separate development routing, evidence, and document impact",
+      "type": "evidence"
+    },
+    {
+      "id": "PLAN-REQ-2026-001",
+      "path": "openspec/changes/archive/2026-08-14-REQ-2026-001-upgrade-risk-driven-workflow/tasks.md",
+      "reasons": [
+        "source match: README.md",
+        "source match: SKILL.md",
+        "source match: references/docs-architect-integration.md",
+        "source match: references/openspec-model.md",
+        "source match: references/verification.md",
+        "source match: references/workflow.md"
+      ],
+      "status": "completed",
+      "title": "Implement the risk-driven dev-spec-flow upgrade",
+      "type": "exec-plan"
+    },
+    {
+      "id": "PLAN-REQ-2026-002",
+      "path": "openspec/changes/archive/2026-08-14-REQ-2026-002-fix-close-verification-prose/tasks.md",
+      "reasons": [
+        "source match: SKILL.md"
+      ],
+      "status": "completed",
+      "title": "Implement Synchronize Close completion prose",
+      "type": "exec-plan"
+    },
+    {
+      "id": "PLAN-REQ-2026-003",
+      "path": "openspec/changes/archive/2026-11-18-REQ-2026-003-scoped-governance/tasks.md",
+      "reasons": [
+        "relation traversal: REQ-2026-003 --reverse:implements--> PLAN-REQ-2026-003"
+      ],
+      "status": "completed",
+      "title": "Implement Keep historical documentation debt off the implementation path",
+      "type": "exec-plan"
+    },
+    {
+      "id": "PLAN-REQ-2026-004",
+      "path": "openspec/changes/lean-agent-workflows/tasks.md",
+      "reasons": [
+        "source match: openspec/changes/lean-agent-workflows/evidence/command-observation-47fe60a0479f115c4230ae4941b45c2b85c01d3ddfb0b08e34bb5e1df534462d.json",
+        "source match: openspec/changes/lean-agent-workflows/evidence/command-observation-9879e3fb7d9d464fcb5630baa0dfa57963ea3f476eba64edd8419f6b92465d30.json",
+        "source match: openspec/changes/lean-agent-workflows/evidence/replay.txt",
+        "source match: openspec/changes/lean-agent-workflows/evidence/review.txt",
+        "source match: openspec/changes/lean-agent-workflows/proposal.md",
+        "source match: openspec/changes/lean-agent-workflows/request.md",
+        "source match: openspec/changes/lean-agent-workflows/specs/workflow/spec.md",
+        "source match: openspec/changes/lean-agent-workflows/tasks.md",
+        "source match: openspec/changes/lean-agent-workflows/verification.md"
+      ],
+      "status": "draft",
+      "title": "Implement Separate development routing, evidence, and document impact",
+      "type": "exec-plan"
+    },
+    {
+      "id": "REQ-2026-001",
+      "path": "openspec/changes/archive/2026-08-14-REQ-2026-001-upgrade-risk-driven-workflow/proposal.md",
+      "reasons": [
+        "source match: README.md",
+        "source match: SKILL.md",
+        "source match: agents/openai.yaml",
+        "source match: manifest.json",
+        "source match: references/docs-architect-integration.md",
+        "source match: references/openspec-model.md",
+        "source match: references/verification.md",
+        "source match: references/workflow.md",
+        "source match: scripts/dev_spec_flow.py",
+        "source match: templates/proposal.md",
+        "source match: templates/verification.md",
+        "source match: tests/test_command_observations.py",
+        "source match: tests/test_development_routing.py",
+        "source match: tests/test_existing_behaviors.py"
+      ],
+      "status": "done",
+      "title": "Upgrade dev-spec-flow to a risk-driven lifecycle",
+      "type": "requirement"
+    },
+    {
+      "id": "REQ-2026-002",
+      "path": "openspec/changes/archive/2026-08-14-REQ-2026-002-fix-close-verification-prose/proposal.md",
+      "reasons": [
+        "source match: SKILL.md",
+        "source match: scripts/dev_spec_flow.py",
+        "source match: templates/proposal.md",
+        "source match: templates/verification.md"
+      ],
+      "status": "done",
+      "title": "Synchronize Close completion prose",
+      "type": "requirement"
+    },
+    {
+      "id": "REQ-2026-003",
+      "path": "openspec/changes/archive/2026-11-18-REQ-2026-003-scoped-governance/proposal.md",
+      "reasons": [
+        "source match: README.md",
+        "source match: SKILL.md",
+        "source match: scripts/dev_spec_flow.py"
+      ],
+      "status": "done",
+      "title": "Keep historical documentation debt off the implementation path",
+      "type": "requirement"
+    },
+    {
+      "id": "REQ-2026-004",
+      "path": "openspec/changes/lean-agent-workflows/proposal.md",
+      "reasons": [
+        "source match: .dev-spec-flow.json",
+        "source match: README.md",
+        "source match: SKILL.md",
+        "source match: agents/openai.yaml",
+        "source match: manifest.json",
+        "source match: openspec/changes/lean-agent-workflows/proposal.md",
+        "source match: references/docs-architect-integration.md",
+        "source match: references/openspec-model.md",
+        "source match: references/verification.md",
+        "source match: references/workflow.md",
+        "source match: scripts/dev_spec_flow.py",
+        "source match: templates/proposal.md",
+        "source match: templates/verification.md",
+        "source match: tests/test_command_observations.py",
+        "source match: tests/test_development_routing.py",
+        "source match: tests/test_existing_behaviors.py"
+      ],
+      "status": "in_progress",
+      "title": "Separate development routing, evidence, and document impact",
+      "type": "requirement"
+    },
+    {
+      "id": "SPEC-workflow",
+      "path": "openspec/specs/workflow/spec.md",
+      "reasons": [
+        "source match: .dev-spec-flow.json",
+        "source match: SKILL.md",
+        "source match: openspec/specs/workflow/spec.md",
+        "source match: scripts/dev_spec_flow.py"
+      ],
+      "status": "active",
+      "title": "Workflow product specification",
+      "type": "product-spec"
+    },
+    {
+      "id": "SYS-dev-spec-flow",
+      "path": "SKILL.md",
+      "reasons": [
+        "source match: SKILL.md",
+        "source match: references/docs-architect-integration.md",
+        "source match: references/openspec-model.md",
+        "source match: references/verification.md",
+        "source match: references/workflow.md",
+        "source match: scripts/dev_spec_flow.py",
+        "source match: templates/proposal.md",
+        "source match: templates/verification.md"
+      ],
+      "status": "active",
+      "title": "Dev Spec Flow canonical workflow",
+      "type": "system-doc"
+    },
+    {
+      "id": "SYS-dev-spec-flow-guide",
+      "path": "README.md",
+      "reasons": [
+        "source match: README.md",
+        "source match: SKILL.md",
+        "source match: manifest.json",
+        "source match: scripts/dev_spec_flow.py"
+      ],
+      "status": "active",
+      "title": "dev-spec-flow user and maintainer guide",
+      "type": "system-doc"
+    }
+  ],
+  "changed_files": [
+    ".dev-spec-flow.json",
+    "README.md",
+    "SKILL.md",
+    "agents/openai.yaml",
+    "manifest.json",
+    "openspec/changes/lean-agent-workflows/evidence/command-observation-47fe60a0479f115c4230ae4941b45c2b85c01d3ddfb0b08e34bb5e1df534462d.json",
+    "openspec/changes/lean-agent-workflows/evidence/command-observation-9879e3fb7d9d464fcb5630baa0dfa57963ea3f476eba64edd8419f6b92465d30.json",
+    "openspec/changes/lean-agent-workflows/evidence/replay.txt",
+    "openspec/changes/lean-agent-workflows/evidence/review.txt",
+    "openspec/changes/lean-agent-workflows/proposal.md",
+    "openspec/changes/lean-agent-workflows/request.md",
+    "openspec/changes/lean-agent-workflows/specs/workflow/spec.md",
+    "openspec/changes/lean-agent-workflows/tasks.md",
+    "openspec/changes/lean-agent-workflows/verification.md",
+    "openspec/specs/workflow/spec.md",
+    "references/docs-architect-integration.md",
+    "references/openspec-model.md",
+    "references/verification.md",
+    "references/workflow.md",
+    "scripts/dev_spec_flow.py",
+    "templates/proposal.md",
+    "templates/verification.md",
+    "tests/test_command_observations.py",
+    "tests/test_development_routing.py",
+    "tests/test_existing_behaviors.py"
+  ],
+  "findings": [],
+  "ok": true,
+  "semantic_review_recommended": false,
+  "unmatched_changed_files": []
+}

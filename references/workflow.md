@@ -38,7 +38,7 @@ intake -> explore? -> propose/update -> apply -> verify? -> close
 ```text
 proposal(requirement) -----> delta spec ---------+
           |                      |                |
-          +-----> design? -------+-----> tasks ---+-----> apply
+          +-----> design? -------+-----> tasks? --+-----> apply
                                                         |
                               verification <------------+
                                       |
@@ -73,8 +73,8 @@ proposal(requirement) -----> delta spec ---------+
 
 按需要创建最小 artifact 集：
 
-- 可观察行为改变时必须有 delta spec。
-- 有多步执行或需跨会话恢复时创建 tasks。
+- 可观察行为改变时创建 delta spec。修复现行条款用 `--existing-behavior <BR-ID>`，验收覆盖所引用的行为。
+- 多步执行或跨会话时保留 tasks；可独立验证且无交接的单步变更可选择 `--no-tasks`。
 - 跨边界、新依赖、迁移、安全、回滚困难或重要权衡时创建 design。
 - 纯内部且简单的改动不为填模板制造空 artifact。
 

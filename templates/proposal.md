@@ -31,7 +31,7 @@ Describe the user- or operator-observable result. Keep implementation choices in
 
 ## Capability Changes
 
-Each row must correspond to one delta file under `specs/<domain>/spec.md`.
+Record changed behavior in the domain delta. For a contract-restoring repair, identify the existing clause with `new --existing-behavior`.
 
 | Domain | Change | Summary |
 |---|---|---|
@@ -39,10 +39,11 @@ Each row must correspond to one delta file under `specs/<domain>/spec.md`.
 
 ## Acceptance Criteria
 
-Keep IDs stable and keep this list aligned with metadata `acceptance`. A Scenario may support
-an acceptance item, but it does not mechanically require a new automated test.
+Edit the stable IDs and observable results in proposal metadata. Close renders the checklist below.
 
-- [ ] `AC-1` - TODO: state an observable result
+<!-- dev-spec-flow:acceptance -->
+- [ ] `AC-1` - TODO: observable acceptance outcome
+<!-- /dev-spec-flow:acceptance -->
 
 ## Impact
 

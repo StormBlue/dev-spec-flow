@@ -14,14 +14,18 @@ intake -> explore? -> propose/update -> apply -> verify? -> close
 
 ## 日常修复和旧项目
 
-先做只读路由，不必为每次修复执行 `new`：
+明确的小修可以直接实施并验证。需要确认项目策略时，使用只读路由：
 
 ```sh
 python scripts/dev_spec_flow.py route --intent repair --complexity small --risk-level low
 python scripts/dev_spec_flow.py status --strict
 ```
 
-`direct` 表示实施并做定向验证，无需新建治理文件；`handoff` 用一张已有的 issue/PR/笔记交接；`managed` 保留完整验收和归档。默认 status 会列出可用变更和归档债务，`--strict` 用于全库目录审计。旧档案身份不全时，新受管变更用 UUID 命名空间，不猜测可能重用的顺序号。`.docs-architect.json` 的 `change_policy` 可显式设为 `scoped`；现有项目默认仍是 `strict`。统一安装下 `doctor` 可以只读识别已知个人目录联接；`install/update` 仍禁止对联接写入。
+`direct` 通过定向验证即可完成。需要交接时使用 `--handoff`，在已有 issue、PR 或笔记保留下一步；已立项的意图传 `--change <slug>` 恢复。公开契约、权限、资金、迁移及其他有实质失败风险的工作走 `managed`。
+
+项目可在根目录添加 `.dev-spec-flow.json`，内容为 `{"routing":"risk-based"}`（按风险分流）或 `{"routing":"managed"}`（开发均立项）。这项选择独立于 `.docs-architect.json` 的文档认证策略。没有新配置时延续原有行为：strict 项目开发走 managed，scoped 和 standalone 项目按风险分流。可通过 `route ... --json` 对比策略，`doctor` 检查配置。此仓库选择风险分流，受管交付仍运行严格文档检查。
+
+`status` 显示可读变更及归档债务，`status --strict` 审计完整目录。旧档案身份不全时，新变更用 UUID 命名空间避免 ID 冲突。
 
 ## 主要变化
 
@@ -81,7 +85,9 @@ python <skill-root>/scripts/dev_spec_flow.py --root <project> close add-team-tod
 python <skill-root>/scripts/dev_spec_flow.py --root <project> close add-team-todo
 ```
 
-CLI 不会替 Agent 写需求内容。`new` 负责稳定 ID、时间和模板；Agent 仍需根据真实需求维护 proposal/spec/tasks/verification/evidence。明确的命令式用户请求只授权其明示范围；若没有 durable authority，`request.md` 固化该授权，不会把“请分析/调研/提案”扩成实现、commit、push 或发布许可。
+单步修复可用 `new ... --domain auth --existing-behavior BR-auth-001 --no-tasks` 引用现行条款；权限缺陷仍应选择相应风险和审查。新需求可重复传 `--acceptance "可观察结果"`。有 Git 的项目可用 `observe --change <slug> --acceptance AC-1 --aggregate -- <程序及参数>` 执行并关联实际结果。参见 [验收与复用](references/verification.md)。
+
+`close` 自行执行就绪检查。需要排错或项目要求预览时使用上面的 `verify --readiness`、`close --dry-run`。明确的命令式用户请求只授权其明示范围，授权范围由可解析记录保存。
 
 ## 平台安装
 
@@ -114,7 +120,7 @@ python scripts/dev_spec_flow.py doctor --target codex --json
 | `verification.md` | evidence manifest |
 | `docs/`、`ARCHITECTURE.md` | system-doc |
 
-dev-spec-flow 管一次 change 的执行、证据、收口和归档；docs-architect 管长期文档影响、关系、freshness、索引和 garden。检测到 `.docs-architect.json` 时，执行 change 的 agent 先运行 docs-architect 的 impact/check/index 流程并把结果写入证据清单；Close CLI 校验文档处置和捕获证据已经满足，不猜测另一个 Skill 的安装路径。完整契约见 [docs-architect-integration.md](references/docs-architect-integration.md)。
+dev-spec-flow 负责一次交付；docs-architect 根据 diff 返回可能需要修改的现行文档和命中原因。日常同步按需使用 `assess`。strict 和高风险受管交付要求 impact、check 和 index 的实际证据；scoped 低中风险交付可登记一次有效评估。见 [集成契约](references/docs-architect-integration.md)。
 
 ## 从旧版本升级
 

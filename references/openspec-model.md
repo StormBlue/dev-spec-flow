@@ -12,9 +12,9 @@ openspec/
     ├── <slug>/                         # active change
     │   ├── request.md                  # 按需保存可解析的用户授权
     │   ├── proposal.md                 # requirement: REQ-YYYY-NNN
-    │   ├── specs/<domain>/spec.md      # 临时 delta，不是第二份 product-spec
+    │   ├── specs/<domain>/spec.md      # 行为改变时的临时 delta
     │   ├── design.md                   # 按需，change-local
-    │   ├── tasks.md                    # exec-plan
+    │   ├── tasks.md                    # 有单独执行计划时的 exec-plan
     │   ├── verification.md             # 单一 evidence manifest
     │   └── evidence/                    # 按需保存实际观察的输出/截图/记录
     └── archive/
@@ -94,6 +94,16 @@ proposal 保持精炼，包含：
 
 验收条件描述可观察结果，不预设一定用自动化测试证明。证据方法由 [verification.md](verification.md) 选择。
 
+修复既有契约也可以需要受管验证。例如导出结果缺少已承诺的表头。指定声明此契约的 domain 和 BR 即可创建受管修复：
+
+```text
+python scripts/dev_spec_flow.py new restore-export-header --title "Restore export header" --domain export --existing-behavior BR-export-029 --no-tasks
+```
+
+`--existing-behavior` 可重复；CLI 在所有声明的 domain 中解析每个 BR，将其域、标题和正文指纹记入 proposal 的 `existing_behaviors`。ID 缺失或跨声明域有歧义时，创建失败。恢复契约时 verification 的 `validates` 覆盖 AC 和引用的 BR；验收方法与风险专项检查照常适用。Close 检查条款是否变化，仅归档证据及生命周期记录。其他条款可以独立演进。归档后的重复 Close 会识别后续合法的行为变更。
+
+同一 change 如果演变为修改契约，应先更新 proposal 中的范围、验收和风险，切换到标准 delta 模式（移除 `existing_behaviors`、记录当前 domain 的 `spec_baselines` 并编写实际 delta），再按新行为验证。
+
 明确的命令式用户请求可以批准它明示的执行范围，不要求形式化的第二轮批准。若该批准只存在于会话中，使用 change-local `request.md` 固化为 `request-record`；若已有可解析 commit、document、issue 或 PR authority，直接引用它而不重复创建 request。分析/调研请求只构成 origin，不批准实现或 Git/发布动作。
 
 ## Requirement 与 Scenario
@@ -127,6 +137,8 @@ Scenario 的增删改同样按 SC ID。若两个 active change 修改同一 BR/S
 
 ## Task 模型与恢复
 
+在单步工作且当前上下文足以完成时可显式加 `--no-tasks`。proposal 会保存 `task_plan: omitted`；行为变更与使用既有 BR 的修复均可使用。出现任务依赖、跨会话恢复或交接需要时，添加计划并改为 `task_plan: required`。未声明该字段的旧 change 继续要求 `tasks.md`。
+
 task 至少包含稳定 ID、status、priority、`depends_on`、`implements`、验收/证据计划和必要恢复信息。
 
 状态可使用 `pending`、`ready`、`in_progress`、`blocked`、`completed`、`cancelled`。emoji 只可作为显示，不是机器真相。`cancelled` 必须在 plan metadata 的 `cancellations` 中记录 task ID、具体原因和可解析授权；没有处置记录不能 close。
@@ -153,7 +165,7 @@ change            --documents---> current spec/system docs
 关闭前确认：
 
 - 每个 AC 有可解析证据或经授权的 not-applicable 处置；
-- 每个新增/修改 BR 至少被一个 task 覆盖；
+- 有独立任务计划时，任务覆盖 AC 及变更或引用的 BR；
 - 每个 SC 有一种足够的验证方式和实际结果；
 - 每个完成 task 的实现/证据引用可定位；
 - 所有未解决 finding 已修复、拒绝并说明，或转成稳定的 REQ/issue/ADR/waiver。

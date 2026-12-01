@@ -40,6 +40,19 @@
       "type": "evidence"
     },
     {
+      "id": "EVID-REQ-2026-004",
+      "path": "openspec/changes/archive/2026-12-01-REQ-2026-004-lean-agent-workflows/verification.md",
+      "relations": [
+        {
+          "target": "REQ-2026-004",
+          "type": "validates"
+        }
+      ],
+      "status": "completed",
+      "title": "Verification for Separate development routing, evidence, and document impact",
+      "type": "evidence"
+    },
+    {
       "id": "PLAN-REQ-2026-001",
       "path": "openspec/changes/archive/2026-08-14-REQ-2026-001-upgrade-risk-driven-workflow/tasks.md",
       "relations": [
@@ -79,6 +92,19 @@
       "type": "exec-plan"
     },
     {
+      "id": "PLAN-REQ-2026-004",
+      "path": "openspec/changes/archive/2026-12-01-REQ-2026-004-lean-agent-workflows/tasks.md",
+      "relations": [
+        {
+          "target": "REQ-2026-004",
+          "type": "implements"
+        }
+      ],
+      "status": "completed",
+      "title": "Implement Separate development routing, evidence, and document impact",
+      "type": "exec-plan"
+    },
+    {
       "id": "REQ-2026-001",
       "path": "openspec/changes/archive/2026-08-14-REQ-2026-001-upgrade-risk-driven-workflow/proposal.md",
       "relations": [],
@@ -105,6 +131,14 @@
       "relations": [],
       "status": "done",
       "title": "Keep historical documentation debt off the implementation path",
+      "type": "requirement"
+    },
+    {
+      "id": "REQ-2026-004",
+      "path": "openspec/changes/archive/2026-12-01-REQ-2026-004-lean-agent-workflows/proposal.md",
+      "relations": [],
+      "status": "done",
+      "title": "Separate development routing, evidence, and document impact",
       "type": "requirement"
     },
     {

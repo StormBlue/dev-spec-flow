@@ -6,3 +6,6 @@
 /references/*.md text eol=lf
 /templates/*.md text eol=lf
 /scripts/*.py text eol=lf
+
+# Command receipts are content-addressed. Preserve their recorded bytes on checkout.
+/openspec/changes/**/evidence/command-observation-*.json text eol=lf

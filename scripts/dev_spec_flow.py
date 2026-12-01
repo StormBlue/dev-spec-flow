@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import contextlib
 import datetime as dt
 import fnmatch
 import hashlib
@@ -78,6 +79,7 @@ PACKAGE_MANIFEST = "manifest.json"
 INSTALL_RECORD = ".dev-spec-flow-install.json"
 JOURNAL = ".dev-spec-flow-close.json"
 REVISION_CAPTURE_KIND = "dev-spec-flow-revision-capture"
+OBSERVATION_KIND = "dev-spec-flow-command-v1"
 PACKAGE_SCHEMA = 1
 CHANGE_SCHEMA = 1
 
@@ -302,6 +304,76 @@ def _read_local_json_capture(item: Any, root: Path, change: Change) -> dict[str,
     return value if isinstance(value, dict) else None
 
 
+def command_input_state(root: Path, change: Change) -> dict[str, str]:
+    """Anchor a check to committed, dirty, deleted and untracked inputs."""
+    head = git_head_oid(root)
+    paths = git_changed_paths(root, head) if head else None
+    if paths is None:
+        raise FlowError("observe requires a Git worktree with a readable HEAD commit")
+    prefix = change.path.relative_to(root).as_posix() + "/"
+    own_records = {prefix + name for name in ("verification.md", "proposal.md", "tasks.md")}
+    _, proposal = read_metadata(change.proposal)
+    config_path = within(root, ".docs-architect.json")
+    if config_path.is_file():
+        config = json.loads(config_path.read_text(encoding="utf-8-sig"))
+        generated = config.get("generated_dir", "docs/generated") if isinstance(config, dict) else None
+        if not safe_relative(generated):
+            raise FlowError("Invalid docs-architect generated_dir for observation")
+        for name in ("traceability.md", "traceability.json"):
+            derived = normalize_relative(generated) + "/" + name
+            if not any(path_matches_scope(derived, pattern) for pattern in proposal.get("affected_code", [])):
+                own_records.add(derived)
+    changes = []
+    for relative in paths:
+        if relative in own_records or relative.startswith(prefix + "evidence/"):
+            continue
+        path = within(root, relative)
+        if not path.exists():
+            changes.append([relative, "deleted"])
+        elif path.is_file() and not path_is_linklike(path):
+            changes.append([relative, path.stat().st_mode, sha256_file(path)])
+        else:
+            raise FlowError(f"Cannot fingerprint command input: {relative}")
+    criteria = [(ac["id"], ac["text"]) for ac in proposal["acceptance"]]
+    digest = sha256_bytes(json.dumps([changes, criteria], separators=(",", ":")).encode())
+    return {"commit": head, "worktree_sha256": digest}
+
+
+def observation_receipt(item: dict[str, Any], root: Path, change: Change) -> dict[str, Any]:
+    payload = _read_local_json_capture(item, root, change)
+    ref = item.get("ref", "")
+    digest = item.get("sha256", "")
+    if (not payload or payload.get("kind") != OBSERVATION_KIND
+            or payload.get("requirement") != change.metadata.get("id")
+            or not isinstance(digest, str) or not SHA256_RE.fullmatch(digest)
+            or Path(ref).name != f"command-observation-{digest}.json"
+            or sha256_file(within(root, ref)) != digest):
+        raise FlowError(f"Invalid command observation: {ref}")
+    argv, inputs = payload.get("command"), payload.get("inputs")
+    if (not isinstance(argv, list) or not argv or not all(isinstance(arg, str) for arg in argv)
+            or not valid_iso(payload.get("observed_at")) or type(payload.get("exit_code")) is not int
+            or not isinstance(inputs, dict) or not isinstance(inputs.get("commit"), str)
+            or not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", inputs["commit"])
+            or not isinstance(inputs.get("worktree_sha256"), str)
+            or not SHA256_RE.fullmatch(inputs["worktree_sha256"])):
+        raise FlowError(f"Malformed command observation: {ref}")
+    return payload
+
+
+def observation_items(verification: dict[str, Any]) -> Iterable[dict[str, Any]]:
+    groups = [verification]
+    for name in ("acceptance", "reviews"):
+        if isinstance(verification.get(name), list):
+            groups.extend(verification[name])
+    for group in groups:
+        if isinstance(group, dict) and isinstance(group.get("evidence"), list):
+            for item in group["evidence"]:
+                if isinstance(item, dict) and (
+                    "observation" in item or Path(str(item.get("ref", ""))).name.startswith("command-observation-")
+                ):
+                    yield item
+
+
 def docs_architect_capture(
     item: Any, root: Path, change: Change, operation: str
 ) -> bool:
@@ -357,8 +429,8 @@ def git_changed_paths(root: Path, base_commit: str) -> list[str] | None:
     if git_head_oid(root) != base_commit.lower():
         return None
     commands = (
-        ["git", "diff", "--name-only", "-z", "--no-renames", base_commit, "--"],
-        ["git", "ls-files", "--others", "--exclude-standard", "-z", "--"],
+        ["git", "diff", "--relative", "--name-only", "-z", "--no-renames", base_commit, "--", "."],
+        ["git", "ls-files", "--others", "--exclude-standard", "-z", "--", "."],
     )
     changed: set[str] = set()
     for command in commands:
@@ -409,7 +481,7 @@ def capture_scope(change: Change) -> list[str] | None:
 def git_path_exists_at(root: Path, commit: str, relative: str) -> bool:
     try:
         process = subprocess.run(
-            ["git", "cat-file", "-e", f"{commit}:{relative}"], cwd=root,
+            ["git", "cat-file", "-e", f"{commit}:./{relative}"], cwd=root,
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False,
         )
     except OSError:
@@ -568,6 +640,15 @@ def revision_resolves(value: Any, root: Path, change: Change | None = None) -> b
         except ValueError:
             return False
         return revision_capture_resolves(path, root, change)
+    if isinstance(payload, dict) and payload.get("kind") == OBSERVATION_KIND:
+        item = {"observation": OBSERVATION_KIND, "kind": "command", "ref": match.group(2),
+                "description": "Observed command revision", "sha256": match.group(1).lower()}
+        try:
+            receipt = observation_receipt(item, root, change)
+            return (receipt.get("exit_code") == 0
+                    and receipt.get("inputs") == command_input_state(root, change))
+        except (FlowError, OSError):
+            return False
     scope = capture_scope(change)
     if (
         scope is None
@@ -760,6 +841,7 @@ def sync_proposal_prose(
     documentation_disposition: Any = None,
     affected_docs: Sequence[str] = (),
 ) -> str:
+    text = render_acceptance(text, acceptance)
     statuses = {
         item.get("id"): item.get("status")
         for item in acceptance
@@ -1160,7 +1242,7 @@ def lifecycle_metadata(
 def proposal_text(metadata: dict[str, Any]) -> str:
     identifier = metadata["id"]
     title = metadata["title"]
-    return f"""{metadata_comment(metadata)}
+    text = f"""{metadata_comment(metadata)}
 
 # {identifier}: {title}
 
@@ -1180,7 +1262,8 @@ def proposal_text(metadata: dict[str, Any]) -> str:
 
 ## Acceptance Criteria
 
-- [ ] `AC-1` - TODO: state an observable result and mirror it in metadata.
+<!-- dev-spec-flow:acceptance -->
+<!-- /dev-spec-flow:acceptance -->
 
 ## Documentation Disposition
 
@@ -1191,6 +1274,32 @@ def proposal_text(metadata: dict[str, Any]) -> str:
 
 - {metadata['created_at']} - Change created.
 """
+    return render_acceptance(text, metadata["acceptance"])
+
+
+def render_acceptance(text: str, acceptance: list[dict[str, Any]]) -> str:
+    """Render only the owned block. Older proposals keep their authored text."""
+    start = "<!-- dev-spec-flow:acceptance -->"
+    end = "<!-- /dev-spec-flow:acceptance -->"
+    lines = text.splitlines(keepends=True)
+    markers = [
+        (index, line.strip()) for index, (line, fenced) in enumerate(zip(lines, _fence_flags(lines)))
+        if not fenced and line.strip() in (start, end)
+    ]
+    if not markers:
+        return text
+    if [marker for _, marker in markers] != [start, end]:
+        raise FlowError("Invalid generated proposal acceptance block")
+    newline = "\r\n" if "\r\n" in text else "\n"
+    rows = []
+    for item in acceptance:
+        if not isinstance(item, dict) or not isinstance(item.get("text"), str):
+            raise FlowError("Each acceptance criterion needs observable text")
+        checked = "x" if item.get("status") in {"passed", "not_applicable"} else " "
+        description = " ".join(item["text"].splitlines())
+        rows.append(f"- [{checked}] `{item['id']}` - {description}{newline}")
+    lines[markers[0][0] + 1:markers[1][0]] = rows
+    return "".join(lines)
 
 
 def tasks_text(
@@ -1199,8 +1308,10 @@ def tasks_text(
     title: str,
     timestamp: str,
     domains: list[str],
+    existing_behaviors: Sequence[str] = (),
+    *, acceptance_ids: Sequence[str] = ("AC-1",),
 ) -> str:
-    behavior_ids = [
+    behavior_ids = list(existing_behaviors) or [
         f"BR-{re.sub(r'[^a-z0-9]+', '-', domain.lower()).strip('-') or 'domain'}-001"
         for domain in domains
     ]
@@ -1220,6 +1331,7 @@ def tasks_text(
         "verified_at": None,
         "verified_against": None,
     }
+    plan_rows = "\n".join(f"| {identifier} | inspection | TODO |" for identifier in acceptance_ids)
     return f"""{metadata_comment(metadata)}
 
 # {metadata['id']}: {metadata['title']}
@@ -1228,13 +1340,13 @@ Resume an `in_progress` task first. Otherwise select the highest-priority task w
 
 | ID | Priority | Status | Depends on | Implements | Task |
 |---|---:|---|---|---|---|
-| `T-001` | 1 | pending | - | {', '.join(['AC-1', *behavior_ids])} | Refine the approved plan |
+| `T-001` | 1 | pending | - | {', '.join([*acceptance_ids, *behavior_ids])} | Refine the approved plan |
 
 ## Evidence plan
 
 | Acceptance | Methods | Expected evidence |
 |---|---|---|
-| AC-1 | inspection | TODO |
+{plan_rows}
 
 ## Progress
 
@@ -1253,9 +1365,11 @@ def verification_text(
     timestamp: str,
     domains: list[str],
     risk_drivers: list[str] | None = None,
+    existing_behaviors: Sequence[str] = (),
+    *, acceptance_ids: Sequence[str] = ("AC-1",),
 ) -> str:
-    validates = ["AC-1"]
-    for domain in domains:
+    validates = list(existing_behaviors)
+    for domain in ([] if existing_behaviors else domains):
         prefix = re.sub(r"[^a-z0-9]+", "-", domain.lower()).strip("-") or "domain"
         validates.extend([f"BR-{prefix}-001", f"SC-{prefix}-001"])
     metadata = {
@@ -1269,9 +1383,9 @@ def verification_text(
         "update_when": ["Acceptance evidence or unresolved findings change"],
         "relations": [{"type": "validates", "target": requirement_id}],
         "acceptance": [{
-            "id": "AC-1", "status": "pending", "validates": validates,
+            "id": identifier, "status": "pending", "validates": [identifier, *validates] if index == 0 else [identifier],
             "methods": [], "evidence": [], "reason": None, "authority": None,
-        }],
+        } for index, identifier in enumerate(acceptance_ids)],
         "evidence": [],
         "documentation_checks": [],
         "reviews": [
@@ -1339,7 +1453,46 @@ The system SHALL describe an observable behavior.
 """
 
 
+def current_clauses(root: Path, domain: str) -> dict[str, Clause]:
+    path = current_spec_path(root, domain)
+    if not path.is_file():
+        raise FlowError(f"Missing current spec for domain {domain}")
+    clauses, _ = parse_clauses(path.read_text(encoding="utf-8"), str(path))
+    return {clause.clause_id: clause for clause in clauses}
+
+
+def clause_body_digest(clause: Clause) -> str:
+    # The heading has a separately validated ID/title and may be renamed later.
+    return sha256_bytes(clause.text.partition("\n")[2].encode())
+
+
+def capture_existing_behaviors(
+    root: Path, domains: Sequence[str], identifiers: Sequence[str]
+) -> dict[str, dict[str, str]]:
+    references: dict[str, dict[str, str]] = {}
+    for domain in domains:
+        clauses = current_clauses(root, domain)
+        for identifier in identifiers:
+            if identifier not in clauses:
+                continue
+            if identifier in references:
+                raise FlowError(f"Ambiguous existing behavior across domains: {identifier}")
+            clause = clauses[identifier]
+            references[identifier] = {
+                "domain": domain, "title": clause.title, "body_sha256": clause_body_digest(clause),
+            }
+    missing = set(identifiers) - set(references)
+    if missing:
+        raise FlowError(f"Unknown existing behavior in declared domains: {', '.join(sorted(missing))}")
+    return references
+
+
 def run_new(root: Path, args: argparse.Namespace) -> tuple[dict[str, Any], int]:
+    with lifecycle_write_lock(root):
+        return create_change(root, args)
+
+
+def create_change(root: Path, args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     slug = args.slug
     if not SLUG_RE.fullmatch(slug) or slug == "archive" or not safe_relative(slug):
         raise FlowError("slug must be lower-case kebab-case")
@@ -1355,7 +1508,21 @@ def run_new(root: Path, args: argparse.Namespace) -> tuple[dict[str, Any], int]:
         list(dict.fromkeys(args.risk_driver or [])), args.retention, timestamp,
         args.approved, domains,
     )
-    for domain in domains:
+    descriptions = getattr(args, "acceptance", None)
+    if descriptions:
+        if any(not value.strip() or len(value.strip().splitlines()) != 1 for value in descriptions):
+            raise FlowError("--acceptance requires one non-empty line per criterion")
+        metadata["acceptance"] = [
+            {"id": f"AC-{index}", "text": value.strip(), "status": "pending", "evidence": []}
+            for index, value in enumerate(descriptions, 1)
+        ]
+    acceptance_ids = [item["id"] for item in metadata["acceptance"]]
+    existing_ids = list(dict.fromkeys(getattr(args, "existing_behavior", None) or []))
+    if existing_ids:
+        metadata["existing_behaviors"] = capture_existing_behaviors(root, domains, existing_ids)
+    if getattr(args, "no_tasks", False):
+        metadata["task_plan"] = "omitted"
+    for domain in ([] if existing_ids else domains):
         current = current_spec_path(root, domain)
         metadata["spec_baselines"][domain] = sha256_file(current) if current.is_file() else None
     target = changes_root(root) / slug
@@ -1363,13 +1530,16 @@ def run_new(root: Path, args: argparse.Namespace) -> tuple[dict[str, Any], int]:
         raise FlowError(f"Target path already exists: {target}")
     writes: dict[Path, bytes] = {
         target / "proposal.md": proposal_text(metadata).encode(),
-        target / "tasks.md": tasks_text(identifier, slug, args.title, timestamp, domains).encode(),
         target / "verification.md": verification_text(
             identifier, slug, args.title, timestamp, domains,
-            list(dict.fromkeys(args.risk_driver or [])),
+            list(dict.fromkeys(args.risk_driver or [])), existing_ids, acceptance_ids=acceptance_ids,
         ).encode(),
     }
-    for domain in domains:
+    if metadata.get("task_plan") != "omitted":
+        writes[target / "tasks.md"] = tasks_text(
+            identifier, slug, args.title, timestamp, domains, existing_ids, acceptance_ids=acceptance_ids,
+        ).encode()
+    for domain in ([] if existing_ids else domains):
         writes[target / "specs" / domain / "spec.md"] = delta_template(domain).encode()
     if args.approved:
         request = args.request or "User approved this change in the current request."
@@ -1498,6 +1668,10 @@ def validate_proposal(change: Change) -> list[str]:
         errors.append("proposal slug must match its active directory")
     if metadata.get("complexity") not in COMPLEXITIES:
         errors.append("unsupported complexity")
+    if metadata.get("task_plan", "required") not in ("omitted", "required"):
+        errors.append("task_plan must be required or omitted")
+    if metadata.get("task_plan") == "omitted" and (change.path / "tasks.md").exists():
+        errors.append("task_plan is omitted but tasks.md exists; restore required task planning to use it")
     risk = metadata.get("risk")
     if not isinstance(risk, dict) or risk.get("level") not in RISK_LEVELS or not isinstance(risk.get("drivers", []), list):
         errors.append("risk must contain an allowed level and drivers array")
@@ -1769,6 +1943,24 @@ def verification_state(change: Change) -> tuple[dict[str, Any], list[str]]:
                 errors.append(f"passed review {charter} needs evidence")
         if len(charters) != len(set(charters)):
             errors.append("review charters must be unique")
+    state = None
+    seen_receipts = set()
+    for item in observation_items(metadata):
+        try:
+            key = (item.get("ref"), item.get("sha256"))
+            if key in seen_receipts:
+                continue
+            seen_receipts.add(key)
+            receipt = observation_receipt(item, root, change)
+            if receipt.get("exit_code") != 0:
+                errors.append(f"Command observation did not pass: {item['ref']}")
+            if change.path.parent.name != "archive":
+                if state is None:
+                    state = command_input_state(root, change)
+                if receipt.get("inputs") != state:
+                    errors.append(f"Command observation has stale inputs: {item['ref']}")
+        except (FlowError, TypeError, OSError) as exc:
+            errors.append(str(exc))
     return metadata, errors
 
 
@@ -1856,14 +2048,35 @@ def scoped_docs_capture(item: Any, root: Path, change: Change) -> bool:
     return True
 
 
+def development_routing(root: Path, docs_policy: str) -> str:
+    """Keep existing project defaults until the project selects its routing policy."""
+    path = within(root, ".dev-spec-flow.json")
+    if not path.exists():
+        return "managed" if docs_policy == "strict" else "risk-based"
+    try:
+        config = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, ValueError) as exc:
+        raise FlowError(f"Cannot read {path.name}: {exc}") from exc
+    if not isinstance(config, dict) or set(config) != {"routing"} or config["routing"] not in ("managed", "risk-based"):
+        raise FlowError(f'{path.name} expects {{"routing": "risk-based"}} or {{"routing": "managed"}}')
+    return config["routing"]
+
+
 def run_route(root: Path, args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     """Select an evidence path without creating governance files or granting approval."""
     policy = documentation_policy(root)
+    routing = development_routing(root, policy)
+    active = getattr(args, "change", None)
+    if active and not find_change(root, active, active_only=True):
+        raise FlowError(f"Active change not found: {active}")
     if args.intent == "research":
         route = "research"
-    elif (policy != "strict" and args.intent in {"repair", "internal", "copy"}
+    elif (not active and routing == "risk-based" and args.intent in {"repair", "internal", "copy"}
           and args.risk_level == "low" and not args.risk_driver and args.complexity != "large"):
-        route = "direct" if args.complexity == "small" else "handoff"
+        handoff = getattr(args, "handoff", None)
+        if handoff is None:
+            handoff = args.complexity == "medium"
+        route = "handoff" if handoff else "direct"
     else:
         route = "managed"
     steps = {"research": ["Investigate and report; do not start implementation."],
@@ -1872,7 +2085,8 @@ def run_route(root: Path, args: argparse.Namespace) -> tuple[dict[str, Any], int
              "handoff": ["Use one existing issue, PR, or note for intent, acceptance, next step and evidence.",
                          "Implement, verify and update the same record."],
              "managed": ["Resume or create a managed change; verify behavior and risk-specific boundaries before close."]}
-    return {"ok": True, "route": route, "policy": policy, "steps": steps[route], "writes": []}, 0
+    return {"ok": True, "route": route, "policy": policy, "routing": routing,
+            "change": active, "steps": steps[route], "writes": []}, 0
 
 
 def validate_documentation_readiness(
@@ -1988,6 +2202,36 @@ def delta_files(change: Change) -> list[Path]:
     return sorted(base.glob("**/spec.md")) if base.is_dir() else []
 
 
+def validate_existing_behaviors(root: Path, change: Change, *, archived: bool = False) -> set[str]:
+    """Validate read-only links to the product contract, including later archived evolution."""
+    if "existing_behaviors" not in change.metadata:
+        return set()
+    refs = change.metadata["existing_behaviors"]
+    domains = change.metadata.get("domains")
+    if not isinstance(refs, dict) or not refs or not isinstance(domains, list):
+        raise FlowError("existing_behaviors needs one or more references in declared domains")
+    if delta_files(change):
+        raise FlowError("An existing-behavior repair cannot also contain a delta; update the proposal if the contract changed")
+    by_domain: dict[str, dict[str, Clause]] = {}
+    for identifier, ref in refs.items():
+        if not re.fullmatch(r"BR-[A-Za-z0-9][A-Za-z0-9-]*", identifier) or not isinstance(ref, dict):
+            raise FlowError(f"Invalid existing behavior: {identifier}")
+        domain, title, digest = ref.get("domain"), ref.get("title"), ref.get("body_sha256")
+        if (not isinstance(domain, str) or not SLUG_RE.fullmatch(domain) or domain not in domains
+                or not isinstance(title, str) or not title or not isinstance(digest, str) or not SHA256_RE.fullmatch(digest)):
+            raise FlowError(f"Invalid existing behavior baseline: {identifier}")
+        if domain not in by_domain:
+            by_domain[domain] = current_clauses(root, domain)
+        actual = by_domain[domain].get(identifier)
+        if archived:
+            errors = archived_clause_errors(root, change, domain, identifier, actual, title, digest)
+            if errors:
+                raise FlowError("; ".join(errors))
+        elif actual is None or actual.title != title or clause_body_digest(actual) != digest:
+            raise FlowError(f"Existing behavior changed since intake: {domain}/{identifier}; recheck the contract and evidence")
+    return set(refs)
+
+
 def validate_change(change: Change, readiness: bool = False) -> dict[str, Any]:
     # Re-read the proposal so callers cannot validate stale metadata after an
     # external edit (the CLI always scans fresh, but library callers may not).
@@ -1999,7 +2243,13 @@ def validate_change(change: Change, readiness: bool = False) -> dict[str, Any]:
     seen_br: set[str] = set()
     seen_sc: set[str] = set()
     files = delta_files(change)
-    if not files:
+    root = repository_root_for_change(change)
+    try:
+        existing_behaviors = validate_existing_behaviors(root, change)
+    except FlowError as exc:
+        errors.append(str(exc))
+        existing_behaviors = set()
+    if not files and not existing_behaviors:
         errors.append("change has no delta spec files")
     for path in files:
         domain = path.relative_to(change.path / "specs").parent.as_posix()
@@ -2017,13 +2267,15 @@ def validate_change(change: Change, readiness: bool = False) -> dict[str, Any]:
             seen_sc.update(delta.scenario_ids)
         except (FlowError, OSError, UnicodeError) as exc:
             errors.append(str(exc))
-    try:
-        tasks = task_rows(change.path / "tasks.md")
-        _, tasks_metadata = read_metadata(change.path / "tasks.md")
-    except FlowError as exc:
-        errors.append(str(exc))
-        tasks = []
-        tasks_metadata = {}
+    needs_tasks = change.metadata.get("task_plan") != "omitted"
+    tasks = []
+    tasks_metadata: dict[str, Any] = {}
+    if needs_tasks:
+        try:
+            tasks = task_rows(change.path / "tasks.md")
+            _, tasks_metadata = read_metadata(change.path / "tasks.md")
+        except FlowError as exc:
+            errors.append(str(exc))
     try:
         verification, verification_errors = verification_state(change)
         errors.extend(verification_errors)
@@ -2034,7 +2286,6 @@ def validate_change(change: Change, readiness: bool = False) -> dict[str, Any]:
     if not isinstance(baselines, dict):
         warnings.append("spec_baselines is absent; concurrent spec changes cannot be detected")
         baselines = {}
-    root = repository_root_for_change(change)
     for domain in deltas:
         if domain not in baselines:
             warnings.append(f"no baseline hash recorded for domain {domain}")
@@ -2049,7 +2300,12 @@ def validate_change(change: Change, readiness: bool = False) -> dict[str, Any]:
             errors.append(f"current spec changed since intake for domain {domain}")
     if readiness:
         for required_path in (change.proposal, change.path / "tasks.md", change.path / "verification.md"):
-            if required_path.is_file() and re.search(r"(?i)(?:<TODO|\bTODO\b)", required_path.read_text(encoding="utf-8")):
+            if not required_path.is_file():
+                continue
+            required_text = required_path.read_text(encoding="utf-8")
+            if required_path == change.proposal:
+                required_text = render_acceptance(required_text, change.metadata.get("acceptance", []))
+            if re.search(r"(?i)(?:<TODO|\bTODO\b)", required_text):
                 errors.append(f"required artifact still contains TODO placeholders: {required_path.name}")
         if change.metadata.get("status") not in {"accepted", "planned", "in_progress", "verifying", "documented"}:
             errors.append("proposal is not in a closable working state")
@@ -2119,7 +2375,7 @@ def validate_change(change: Change, readiness: bool = False) -> dict[str, Any]:
                         target for target in validates if isinstance(target, str)
                     )
         missing_evidence_coverage = (
-            expected | changed_behavior_ids | changed_scenario_ids
+            expected | changed_behavior_ids | changed_scenario_ids | existing_behaviors
         ) - evidence_coverage
         if missing_evidence_coverage:
             errors.append(
@@ -2132,8 +2388,8 @@ def validate_change(change: Change, readiness: bool = False) -> dict[str, Any]:
             if row["status"] != "cancelled"
             for target in row.get("implements", [])
         }
-        missing_task_coverage = (expected | changed_behavior_ids) - task_coverage
-        if missing_task_coverage:
+        missing_task_coverage = (expected | changed_behavior_ids | existing_behaviors) - task_coverage
+        if needs_tasks and missing_task_coverage:
             errors.append(
                 "non-cancelled tasks do not implement: "
                 + ", ".join(sorted(str(item) for item in missing_task_coverage))
@@ -2197,7 +2453,7 @@ def validate_change(change: Change, readiness: bool = False) -> dict[str, Any]:
         "readiness": readiness,
         "errors": errors,
         "warnings": warnings,
-        "domains": sorted(deltas),
+        "domains": sorted(set(deltas) | {change.metadata["existing_behaviors"][key]["domain"] for key in existing_behaviors}),
         "tasks": tasks,
     }
 
@@ -2351,7 +2607,29 @@ def run_status(root: Path, args: argparse.Namespace) -> tuple[dict[str, Any], in
             "catalog_complete": not debt and not errors}, int(bool(errors))
 
 
+@contextlib.contextmanager
+def lifecycle_write_lock(root: Path):
+    """Serialize manifest updates and archive moves, but not check execution."""
+    key = sha256_bytes(os.fsencode(os.path.normcase(str(root.resolve()))))
+    lock_path = Path(tempfile.gettempdir()) / f"dev-spec-flow-{key}.lock"
+    with lock_path.open("a+b") as lock:
+        if os.name == "nt":
+            import msvcrt
+            lock.seek(0)
+            msvcrt.locking(lock.fileno(), msvcrt.LK_LOCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+        # Closing the handle releases this lock, including after a process crash.
+        yield
+
+
 def run_record_docs(root: Path, args: argparse.Namespace) -> tuple[dict[str, Any], int]:
+    with lifecycle_write_lock(root):
+        return record_docs(root, args)
+
+
+def record_docs(root: Path, args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     """Register one observed docs receipt; do not mark behavior or readiness as passed."""
     change = find_change(root, args.change, active_only=True)
     if change is None:
@@ -2378,6 +2656,99 @@ def run_record_docs(root: Path, args: argparse.Namespace) -> tuple[dict[str, Any
         metadata["documentation_checks"] = [*checks, item]
         atomic_write(path, replace_metadata(text, metadata).encode("utf-8"))
     return {"ok": True, "path": relative, "operation": operation, "recorded": recorded}, 0
+
+
+def observation_targets(manifest: dict[str, Any], selected: set[str]) -> list[dict[str, Any]]:
+    checks = [ac for ac in manifest["acceptance"] if ac["id"] in selected]
+    if {ac["id"] for ac in checks} != selected:
+        raise FlowError("Unknown acceptance ID for this change")
+    return checks
+
+
+def register_observation(root: Path, change: Change, selected: set[str], aggregate: bool,
+                         receipt: dict[str, Any], reused: bool) -> tuple[dict[str, Any], int]:
+    argv = receipt["command"]
+    manifest_path = within(change.path, "verification.md")
+    encoded = (json.dumps(receipt, ensure_ascii=False, indent=2) + "\n").encode()
+    digest = sha256_bytes(encoded)
+    capture = within(change.path, f"evidence/command-observation-{digest}.json")
+    ref = capture.relative_to(root).as_posix()
+    item = {
+        "kind": "command", "ref": ref, "description": f"Observed command, exit {receipt['exit_code']}: {argv[0]}",
+        "observation": OBSERVATION_KIND, "sha256": digest,
+        "command_sha256": sha256_bytes(json.dumps(argv).encode()),
+    }
+    # Re-read after the command so unrelated edits made during a long check survive.
+    text, manifest = read_metadata(manifest_path)
+    checks = observation_targets(manifest, selected)
+    proposal_text, proposal = read_metadata(change.proposal)
+    for group in [*checks, *([manifest, proposal] if aggregate else [])]:
+        previous = group.get("evidence", [])
+        group["evidence"] = [
+            value for value in previous
+            if value.get("command_sha256") != item["command_sha256"]
+        ] + [item]
+    passed = receipt["exit_code"] == 0
+    for check in checks:
+        check["status"] = "passed" if passed else "failed"
+        check["methods"] = list(dict.fromkeys([*check.get("methods", []), "command"]))
+    writes = {capture: encoded}
+    if aggregate:
+        manifest["verified_at"] = receipt["observed_at"] if passed else None
+        manifest["verified_against"] = f"sha256:{digest}@{ref}" if passed else None
+        writes[change.proposal] = replace_metadata(proposal_text, proposal).encode()
+    manifest["updated_at"] = now_iso()
+    writes[manifest_path] = replace_metadata(text, manifest).encode()
+    apply_file_transaction(writes)
+    return {
+        "ok": passed, "path": ref, "exit_code": receipt["exit_code"], "reused": reused,
+        "acceptance": sorted(selected), "aggregate": aggregate,
+        "errors": [] if passed else [f"Command exited {receipt['exit_code']}: {receipt['output_tail']}"],
+    }, 0 if passed else 1
+
+
+def run_observe(root: Path, args: argparse.Namespace) -> tuple[dict[str, Any], int]:
+    change = find_change(root, args.change, active_only=True)
+    if change is None:
+        raise FlowError(f"Active change not found: {args.change}")
+    argv = args.argv[1:] if args.argv[:1] == ["--"] else args.argv
+    selected = set(args.acceptance or [])
+    if not argv or not (selected or args.aggregate):
+        raise FlowError("observe needs --acceptance or --aggregate and a command after --")
+    with lifecycle_write_lock(root):
+        _, manifest = read_metadata(within(change.path, "verification.md"))
+        observation_targets(manifest, selected)
+        inputs = command_input_state(root, change)
+        if args.reuse:
+            latest = None
+            for item in observation_items(manifest):
+                prior = observation_receipt(item, root, change)
+                if prior["command"] == argv and prior["inputs"] == inputs:
+                    if prior["exit_code"] != 0:
+                        latest = None
+                        break
+                    latest = prior
+            if latest:
+                return register_observation(root, change, selected, args.aggregate, latest, reused=True)
+    with tempfile.TemporaryFile() as output:
+        try:
+            result = subprocess.run(argv, cwd=root, stdout=output, stderr=subprocess.STDOUT, check=False)
+            code = result.returncode
+        except OSError as exc:
+            code = 1
+            output.write(str(exc).encode())
+        size = output.tell()
+        output.seek(max(0, size - 16384))
+        excerpt = output.read().decode("utf-8", errors="replace")
+    receipt = {
+        "kind": OBSERVATION_KIND, "requirement": change.metadata["id"], "command": argv,
+        "observed_at": now_iso(), "inputs": inputs, "exit_code": code,
+        "output_tail": excerpt, "output_bytes": size,
+    }
+    with lifecycle_write_lock(root):
+        if command_input_state(root, change) != inputs:
+            raise FlowError("Command inputs changed during observation; settle the working tree and run again")
+        return register_observation(root, change, selected, args.aggregate, receipt, reused=False)
 
 
 def run_verify(root: Path, args: argparse.Namespace) -> tuple[dict[str, Any], int]:
@@ -2530,51 +2901,40 @@ def validate_archived_delta_state(
     current_path = current_spec_path(root, domain)
     if not current_path.is_file():
         return [f"archived delta is not reflected in current spec for {domain}"]
-    current_text = current_path.read_text(encoding="utf-8")
-    current_clauses, _ = parse_clauses(current_text, domain)
-    current_by_id = {item.clause_id: item for item in current_clauses}
+    current_by_id = current_clauses(root, domain)
     operations = delta_operations(delta)
     for clause_id, (operation, payload) in operations.items():
-        if operation == "ADDED":
-            state: tuple[bool, Clause | None, str | None] = (True, payload, payload.title)
-        elif operation == "MODIFIED":
-            state = (True, payload, payload.title)
-        elif operation == "REMOVED":
-            state = (False, None, None)
+        if operation in ("ADDED", "MODIFIED"):
+            title, digest = payload.title, clause_body_digest(payload)
+        elif operation == "RENAMED":
+            title, digest = payload[1], None
         else:
-            _old_title, new_title = payload
-            state = (True, None, new_title)
-        for _at, later_change, later_operation, later_payload in archived_lineage_events(
-            root, target, domain, clause_id
-        ):
-            present, clause, title = state
-            if later_operation == "ADDED":
-                errors.append(f"archived lineage reuses stable ID {clause_id} in {later_change.path}")
-                continue
-            if not present:
-                errors.append(f"archived lineage operates on removed ID {clause_id} in {later_change.path}")
-                continue
-            if later_operation == "MODIFIED":
-                state = (True, later_payload, later_payload.title)
-            elif later_operation == "REMOVED":
-                state = (False, None, None)
-            elif later_operation == "RENAMED":
-                _old_title, new_title = later_payload
-                if clause is not None:
-                    heading = f"### Requirement `{clause_id}`: {new_title}"
-                    text = REQ_HEADING_RE.sub(heading, clause.text, count=1)
-                    clause = Clause(clause_id, new_title, text)
-                state = (True, clause, new_title)
-        present, clause, title = state
-        actual = current_by_id.get(clause_id)
-        if not present:
-            if actual is not None:
-                errors.append(f"archived removed clause is present in current spec: {clause_id}")
-        elif clause is not None:
-            if actual != clause:
-                errors.append(f"archived delta clause is not current after lineage: {clause_id}")
-        elif actual is None or actual.title != title:
-            errors.append(f"archived rename is not current after lineage: {clause_id}")
+            title, digest = None, None
+        errors.extend(archived_clause_errors(root, target, domain, clause_id, current_by_id.get(clause_id), title, digest))
+    return errors
+
+
+def archived_clause_errors(
+    root: Path, target: Change, domain: str, clause_id: str,
+    actual: Clause | None, title: str | None, digest: str | None,
+) -> list[str]:
+    errors: list[str] = []
+    for _at, later_change, operation, payload in archived_lineage_events(root, target, domain, clause_id):
+        if operation == "ADDED":
+            errors.append(f"archived lineage reuses stable ID {clause_id} in {later_change.path}")
+        elif title is None:
+            errors.append(f"archived lineage operates on removed ID {clause_id} in {later_change.path}")
+        elif operation == "MODIFIED":
+            title, digest = payload.title, clause_body_digest(payload)
+        elif operation == "REMOVED":
+            title, digest = None, None
+        else:
+            title = payload[1]
+    if title is None:
+        if actual is not None:
+            errors.append(f"archived removed clause is present in current spec: {clause_id}")
+    elif actual is None or actual.title != title or (digest is not None and clause_body_digest(actual) != digest):
+        errors.append(f"archived delta clause is not current after lineage: {clause_id}")
     return errors
 
 
@@ -2587,6 +2947,8 @@ def validate_archived_result(root: Path, change: Change) -> list[str]:
         errors.append("archived requirement lacks completion timestamps")
     archived_verification: dict[str, Any] = {}
     for relative, artifact_type in (("tasks.md", "exec-plan"), ("verification.md", "evidence")):
+        if relative == "tasks.md" and metadata.get("task_plan") == "omitted":
+            continue
         path = change.path / relative
         if not path.is_file():
             errors.append(f"archived change is missing {relative}")
@@ -2667,7 +3029,22 @@ def validate_archived_result(root: Path, change: Change) -> list[str]:
                 if not isinstance(review, dict) or review.get("status") != "passed":
                     errors.append(f"archived requirement lacks passed {charter} review")
         errors.extend(validate_documentation_readiness(root, change, archived_verification))
-    for path in delta_files(change):
+    files = delta_files(change)
+    if not files and "existing_behaviors" not in metadata:
+        errors.append("archived change has no delta spec or existing behavior references")
+    if "existing_behaviors" in metadata and valid_iso(metadata.get("archived_at")):
+        try:
+            references = validate_existing_behaviors(root, change, archived=True)
+            covered = {
+                ref for item in archived_verification.get("acceptance", [])
+                if isinstance(item, dict) and item.get("status") in {"passed", "waived"}
+                for ref in item.get("validates", []) if isinstance(ref, str)
+            }
+            if references - covered:
+                errors.append("archived verification does not cover the existing behaviors")
+        except FlowError as exc:
+            errors.append(str(exc))
+    for path in files:
         domain = path.relative_to(change.path / "specs").parent.as_posix()
         try:
             errors.extend(validate_archived_delta_state(root, change, path, domain))
@@ -2747,7 +3124,6 @@ def close_plan(root: Path, change: Change, timestamp: str) -> tuple[dict[Path, b
     verification_path = change.path / "verification.md"
     verification_text_value, verification = read_metadata(verification_path)
     tasks_path = change.path / "tasks.md"
-    tasks_text_value, tasks_metadata = read_metadata(tasks_path)
     proposal_affected_docs = proposal.get("affected_docs", [])
     if not isinstance(proposal_affected_docs, list):
         proposal_affected_docs = []
@@ -2774,10 +3150,13 @@ def close_plan(root: Path, change: Change, timestamp: str) -> tuple[dict[Path, b
     verification["updated_at"] = timestamp
     verification["completed_at"] = timestamp
     verification = rewrite_archived_references(verification, active_prefix, archive_prefix)
-    tasks_metadata["status"] = "completed"
-    tasks_metadata["verified_at"] = verification.get("verified_at")
-    tasks_metadata["verified_against"] = verification.get("verified_against")
-    tasks_metadata = rewrite_archived_references(tasks_metadata, active_prefix, archive_prefix)
+    if proposal.get("task_plan") != "omitted":
+        tasks_text_value, tasks_metadata = read_metadata(tasks_path)
+        tasks_metadata["status"] = "completed"
+        tasks_metadata["verified_at"] = verification.get("verified_at")
+        tasks_metadata["verified_against"] = verification.get("verified_against")
+        tasks_metadata = rewrite_archived_references(tasks_metadata, active_prefix, archive_prefix)
+        writes[tasks_path] = replace_metadata(tasks_text_value, tasks_metadata).encode()
     current_spec_paths = [
         current_spec_path(root, path.relative_to(change.path / "specs").parent.as_posix())
         .relative_to(root)
@@ -2804,7 +3183,6 @@ def close_plan(root: Path, change: Change, timestamp: str) -> tuple[dict[Path, b
     )
     writes[change.proposal] = replace_metadata(proposal_text_value, proposal).encode()
     writes[verification_path] = replace_metadata(verification_text_value, verification).encode()
-    writes[tasks_path] = replace_metadata(tasks_text_value, tasks_metadata).encode()
     deletes: list[Path] = []
     if proposal.get("retention") in {"minimal", "summary"}:
         for relative in proposal.get("ephemeral_artifacts", []):
@@ -2815,6 +3193,11 @@ def close_plan(root: Path, change: Change, timestamp: str) -> tuple[dict[Path, b
 
 
 def run_close(root: Path, args: argparse.Namespace) -> tuple[dict[str, Any], int]:
+    with lifecycle_write_lock(root):
+        return close_change(root, args)
+
+
+def close_change(root: Path, args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     change = find_change(root, args.identifier, active_only=True)
     if change is None:
         archived = archived_match(root, args.identifier)
@@ -3286,6 +3669,7 @@ def run_doctor(root: Path, args: argparse.Namespace) -> tuple[dict[str, Any], in
     change_results = []
     project_errors: list[str] = []
     try:
+        development_routing(root, documentation_policy(root))
         change_results = [validate_change(change, False) for change in scan_changes(root, include_archive=False)]
     except FlowError as exc:
         project_errors.append(str(exc))
@@ -3343,6 +3727,9 @@ def build_parser() -> argparse.ArgumentParser:
     route.add_argument("--complexity", choices=sorted(COMPLEXITIES), required=True)
     route.add_argument("--risk-level", choices=sorted(RISK_LEVELS), required=True)
     route.add_argument("--risk-driver", action="append", default=[])
+    route.add_argument("--change", help="Resume the matching active change by slug or requirement ID")
+    route.add_argument("--handoff", action=argparse.BooleanOptionalAction, default=None,
+                       help="Override the complexity-based handoff suggestion for routine work")
 
     new = subparsers.add_parser("new", help="Create a timestamped change skeleton")
     add_root_argument(new); add_json_argument(new)
@@ -3352,8 +3739,12 @@ def build_parser() -> argparse.ArgumentParser:
     new.add_argument("--risk-driver", action="append", default=[])
     new.add_argument("--retention", choices=sorted(RETENTIONS), default="summary")
     new.add_argument("--domain", action="append", required=True)
+    new.add_argument("--existing-behavior", action="append", metavar="BR-ID",
+                     help="Verify this current behavior without changing the product spec (repeatable)")
+    new.add_argument("--no-tasks", action="store_true", help="Omit the plan for work that needs no separate coordination or recovery")
     new.add_argument("--approved", action="store_true")
     new.add_argument("--request")
+    new.add_argument("--acceptance", action="append", help="One observable outcome; repeat for more")
 
     status = subparsers.add_parser("status", help="List changes in lifecycle order")
     add_root_argument(status); add_json_argument(status)
@@ -3362,6 +3753,14 @@ def build_parser() -> argparse.ArgumentParser:
     verify = subparsers.add_parser("verify", help="Validate change structure or close readiness")
     add_root_argument(verify); add_json_argument(verify)
     verify.add_argument("--change"); verify.add_argument("--readiness", action="store_true")
+
+    observe = subparsers.add_parser("observe", help="Run a check and register its revision-bound result")
+    add_root_argument(observe); add_json_argument(observe)
+    observe.add_argument("--change", required=True)
+    observe.add_argument("--acceptance", action="append", metavar="ID")
+    observe.add_argument("--aggregate", action="store_true")
+    observe.add_argument("--reuse", action="store_true", help="Reuse a matching successful deterministic check")
+    observe.add_argument("argv", nargs=argparse.REMAINDER)
 
     record = subparsers.add_parser("record-docs", help="Register one observed change-local docs receipt")
     add_root_argument(record); add_json_argument(record)
@@ -3402,10 +3801,6 @@ def print_text(command: str, payload: dict[str, Any]) -> None:
         for item in payload.get("changes", []):
             marker = "archive" if item["archived"] else item.get("status")
             print(f"{item.get('created_at') or 'unknown'}  {item.get('id') or '?'}  {marker}  {item.get('slug')}")
-    elif command == "route" and "route" in payload:
-        print(f"{payload['route']} ({payload['policy']})")
-        for step in payload["steps"]:
-            print(f"- {step}")
     elif command == "verify":
         targets = payload.get("changes", [payload])
         for item in targets:
@@ -3427,7 +3822,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     json_output = bool(getattr(args, "json", False))
     handlers = {
         "route": run_route, "new": run_new, "status": run_status, "verify": run_verify,
-        "record-docs": run_record_docs, "close": run_close, "validate": run_validate, "install": run_install,
+        "observe": run_observe, "record-docs": run_record_docs, "close": run_close, "validate": run_validate, "install": run_install,
         "update": run_update, "doctor": run_doctor,
     }
     try:

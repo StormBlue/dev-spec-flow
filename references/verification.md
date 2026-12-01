@@ -31,6 +31,41 @@ deterministic revision capture，再使用 `sha256:<capture-digest>@<repository-
 一一匹配。`validates` 在同一 change 内可使用该局部形式，但需要跨 artifact/change 消歧时使用
 `<REQ-ID>#AC-N`。BR/SC 始终使用其全局稳定 ID。
 
+### 验收描述只录一次
+
+`new` 可重复使用 `--acceptance "可观察的结果"`。CLI 按输入顺序分配 AC-1、AC-2 等稳定 ID，
+生成 proposal 清单、可选 task 引用和 verification 条目。后续修改描述时只编辑 proposal
+metadata 的 `acceptance[].text`，保留已分配的 ID。Readiness 使用渲染后的文字；Close 更新
+标记包围的正文清单。没有生成标记的历史 proposal 保留手写说明和原有完成状态同步方式。
+一个检查覆盖哪些 AC 由执行者选择；评审时同时确认 verification 的 BR/SC 对应关系。
+
+### 记录和复用一次实际运行
+
+在有 HEAD commit 的 Git 仓库，从项目根运行：
+
+```text
+python <skill-root>/scripts/dev_spec_flow.py observe --change export --acceptance AC-1 --acceptance AC-2 --aggregate -- python -m unittest tests.test_export
+```
+
+命令在项目根目录按参数数组执行。CLI 在 change 的 `evidence/` 下保留带内容哈希的 JSON，
+内含参数、执行时间、实际退出码、输出字节数、最后 16 KiB 合并输出和输入指纹。所选 AC
+共用一条引用。用 `--aggregate` 指定此命令为整体门禁时，该引用也进入 proposal 和 verification，
+成功时设置完成 revision；专项评审和文档处置仍需各自对应的证据。非零退出留下失败记录并阻止
+关闭；相同命令在相同目标上的后续观测更新引用，历史文件仍可复查。
+
+输入指纹包括 Git HEAD、工作树中修改、删除和未忽略新增文件的状态/内容，以及 AC 的 ID 与描述。
+命令前后输入改变会拒绝登记。当前 change 的 proposal/tasks/verification 和 evidence 文件作为
+生命周期输出排除，其中 AC 文本单独绑定。集成项目的 `generated_dir/traceability.md`、
+`generated_dir/traceability.json` 是派生索引；若 `affected_code` 明确涵盖它们则仍纳入。
+当前业务规范、delta、测试、配置及该目录中的其他变更仍参与指纹。这样可以先运行行为检查，
+再完成 strict impact/check/index。活动变更的 verify/close 会拒绝过期或被篡改的结构化证据。
+归档之后按保留收据的完整性检查历史结果，后续项目代码变动不会推翻先前已归档的观测。
+
+在开发期直接执行所需检查；稍后给同一检查补挂 AC 或 aggregate 时加 `--reuse`，仅对相同
+参数、相同输入且有有效成功观测的确定性检查复用。工作树之外的服务、环境变量、忽略文件及
+时钟变化不在 Git 指纹内，依赖这些状态的命令应重新执行。命令参数与输出以明文留存，使用
+无敏感数据的测试调用。已有手工证据与原 revision anchor 继续适用。
+
 `ref` 必须可检查：仓库相对路径及 locator、不可变 commit/PR、耐久 URL、捕获结果或截图。计划运行的命令、测试源码存在或一句“已验证”都不是执行成功的证据。
 
 Close readiness 对 `passed` acceptance、passed review 和 aggregate command/log 另有一层

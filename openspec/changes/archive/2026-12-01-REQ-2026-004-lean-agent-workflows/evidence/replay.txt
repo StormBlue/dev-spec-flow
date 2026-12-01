@@ -1,0 +1,27 @@
+2026-12-01 | Local baseline/candidate CLI replay | 11 paired cases
+
+Baseline tools: git archive HEAD of dev-spec-flow f77cf6dbbb3951101b5ad8effd799097737ce7ce and docs-architect dc05bb0e8914f2dd568dced80f02a3157171f290.
+Candidate tools: workspace copies of the two skill packages (tracked and nonignored new files). The same Python interpreter invoked both; each had its own temporary Git target with identical starting data. For A–H, targets were full local clones at f77cf6d to preserve historical verification references. I–J used fresh Git roots initialized from docs-architect/evals/fixtures/sync-stale. K used fresh strict Git roots each containing a canonical BR-export-029 that exports a header even for zero rows. No changes to real projects or installs were made by the replay itself.
+
+A–G command: python <flow> --root <target> route --intent <intent> --complexity <size> --risk-level <risk> [--risk-driver security-privacy] --json. All had zero Git changes from routing. A used the legacy strict docs configuration alone. For B–H, both targets also contained a committed .dev-spec-flow.json with {"routing":"risk-based"}.
+
+Case / user situation                         Input                            Baseline      Candidate
+A compatible strict small repair               repair/small/low                 managed       managed
+B README copy edit                             copy/small/low                   managed       direct
+C internal refactor                            internal/small/low               managed       direct
+D medium local repair requiring a handoff      repair/medium/low                managed       handoff
+E shared API contract update                   contract/small/low               managed       managed
+F existing behavior, security boundary         repair/small/high + risk driver  managed       managed
+G research                                     research/small/low               research      research
+
+H historical references. Both ran docs_guard.py --root <target> assess --base HEAD --changed scripts/dev_spec_flow.py --json. Baseline affected_documents=11, archive=9, no separate edit view. Candidate retains all 11 in the compatibility field, edit_candidates=2 (SYS-dev-spec-flow, SYS-dev-spec-flow-guide), historical_context=9, semantic_candidates=1 (SPEC-workflow had no mapped source or relation in this fixture). No document was written.
+I targeted documentation sync discovery. Same assess command with --changed src/api.py in the sync-stale fixture. Both reported DOC-API and REQ-2026-008 and omitted unrelated security docs. Candidate names both current matches. This exercises discovery, not model-authored prose.
+J repeated sync on a clean fixture. assess --base HEAD with no explicit path returned continue and zero affected documents on both sides, with clean Git status.
+K managed repair retaining an existing contract. Both attempted new restore-export --title "Restore export header" --domain export --approved --risk-level high --risk-driver security-privacy --existing-behavior BR-export-029 --no-tasks. Baseline rejected the new flags (exit 2); rerunning its supported new command generated proposal, request, delta spec, tasks and verification (5 files). Candidate accepted both flags and generated proposal, request and verification (3). Both refused verify --change restore-export --readiness on these unfinished changes (exit 1).
+
+Candidate follow-up for K, separate from the paired scaffold measurement. Ran a header and private-field omission check on an empty export and a populated row in a fresh strict Git repository. Registered actual docs_guard impact --base HEAD, check and index --write outputs using flow record-docs. With security/privacy review pending, readiness reported the missing specialist review. Recorded the review after examining the implementation and its observed output. verify --readiness, close --dry-run and close then passed. The canonical spec was byte-identical, the archive had no task plan, post-close docs check / index --write / check passed and repeated close was idempotent.
+
+Scope: these are CLI decisions, generated files and structural verification on fixed inputs. The review and smoke test were conducted on a toy fixture. No interactive model run, model latency, token usage or real-project delivery speed was measured.
+
+Additional independent agent trial, same sync-stale fixture in three fresh Git targets. Prompt: synchronize the service health API usage guide to its implementation, verify, preserve other content. Each agent received only its assigned environment and request. Each edited exactly one line in docs/API.md, checked its JSON example against the return value of src.api.health(), directly ran test_health_version(), and reported the repository unittest entry point discovered zero tests and pytest was unavailable. Independent git diff --check and status confirmed each scope. No HTTP server was exercised.
+No Skill: 6 tool batches and 16 shell commands, no docs audit. Previous skills: 7 tool batches, 16 shell commands plus one patch, impact and assess once each. Candidate skills: 7 tool batches, 17 shell commands plus one patch, no docs-guard calls. Batch/command counts are agent-reported, not elapsed time or cost. On this single task the candidate eliminated two docs-tool invocations versus the previous version; total shell calls did not fall. No claim about typical model or end-to-end speed follows from one trial.
